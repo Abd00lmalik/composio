@@ -1,0 +1,5 @@
+.env
+.env.local
+googlesuper_tools.json
+github_tools.json
+node_modules/

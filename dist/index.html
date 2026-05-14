@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Composio Tool Dependency Graph</title>
+  <script src="https://unpkg.com/cytoscape@3.29.2/dist/cytoscape.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #f8f9fa;
+      color: #333;
+    }
+
+    /* Top Bar */
+    .topbar {
+      height: 60px;
+      background: #ffffff;
+      border-bottom: 1px solid #ddd;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      z-index: 10;
+    }
+    .topbar h1 {
+      font-size: 1.2rem;
+      margin: 0;
+      margin-right: 10px;
+    }
+    .topbar .subtitle {
+      color: #666;
+      font-size: 0.9rem;
+      margin-right: auto;
+    }
+    .chip {
+      background: #e9ecef;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      margin-left: 10px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .chip.high { border-left: 4px solid #34a853; }
+    .chip.medium { border-left: 4px solid #fbbc04; }
+    .chip.low { border-left: 4px solid #ea4335; }
+
+    /* Main Area */
+    .main-area {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 280px;
+      background: #ffffff;
+      border-right: 1px solid #ddd;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 1px 0 3px rgba(0,0,0,0.05);
+      z-index: 5;
+    }
+    .filters {
+      padding: 15px;
+      border-bottom: 1px solid #eee;
+      overflow-y: auto;
+      max-height: 50%;
+    }
+    .filter-group {
+      margin-bottom: 15px;
+    }
+    .filter-group label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 5px;
+      color: #555;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .filter-group input[type="text"], .filter-group select {
+      width: 100%;
+      padding: 6px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      box-sizing: border-box;
+      font-family: inherit;
+    }
+    .checkbox-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .checkbox-list label {
+      display: flex;
+      align-items: center;
+      font-size: 0.85rem;
+      font-weight: normal;
+      text-transform: none;
+      letter-spacing: normal;
+      cursor: pointer;
+    }
+    .checkbox-list input { margin-right: 8px; }
+    button.reset-btn {
+      width: 100%;
+      padding: 8px;
+      background: #f1f3f4;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 500;
+      color: #3c4043;
+    }
+    button.reset-btn:hover { background: #e8eaed; }
+
+    /* Details Panel */
+    .details {
+      padding: 15px;
+      flex: 1;
+      overflow-y: auto;
+      font-size: 0.9rem;
+    }
+    .details h2 {
+      font-size: 1.1rem;
+      margin-top: 0;
+      margin-bottom: 10px;
+      word-break: break-all;
+    }
+    .details .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: white;
+      margin-right: 5px;
+      margin-bottom: 10px;
+    }
+    .badge.google { background: #4285F4; }
+    .badge.github { background: #24292f; }
+    .badge.gray { background: #6c757d; }
+    .badge.op { background: #17a2b8; }
+    .badge.cat-read { background: #28a745; }
+    .badge.cat-write { background: #ffc107; color: #000; }
+    .badge.cat-destructive { background: #dc3545; }
+    .badge.cat-mixed { background: #6f42c1; }
+    .details-section {
+      margin-bottom: 15px;
+    }
+    .details-section h3 {
+      font-size: 0.85rem;
+      color: #666;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 3px;
+      margin-bottom: 8px;
+    }
+    .param-chip {
+      display: inline-block;
+      background: #e9ecef;
+      border: 1px solid #ced4da;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      margin: 2px;
+      font-family: monospace;
+    }
+    .clickable-link {
+      color: #0366d6;
+      cursor: pointer;
+      text-decoration: none;
+      display: block;
+      margin-bottom: 4px;
+    }
+    .clickable-link:hover { text-decoration: underline; }
+
+    /* Canvas Area */
+    .canvas-container {
+      flex: 1;
+      position: relative;
+    }
+    #cy {
+      width: 100%;
+      height: 100%;
+    }
+    .controls {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      display: flex;
+      gap: 10px;
+      z-index: 10;
+    }
+    .controls button {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid #ccc;
+      background: white;
+      cursor: pointer;
+      font-size: 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .controls button:hover { background: #f8f9fa; }
+    
+    .legend {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      background: rgba(255, 255, 255, 0.9);
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+      font-size: 0.8rem;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+      z-index: 10;
+      pointer-events: none;
+    }
+    .legend h4 { margin: 0 0 5px 0; font-size: 0.85rem; }
+    .legend-row { display: flex; align-items: center; margin-bottom: 3px; }
+    .legend-color { width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; }
+
+    #error-msg {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: #f8d7da;
+      color: #721c24;
+      padding: 20px;
+      border-radius: 8px;
+      border: 1px solid #f5c6cb;
+      display: none;
+      z-index: 100;
+    }
+
+    #loading-msg {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      z-index: 100;
+    }
+
+    .notice {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #fff3cd;
+      color: #856404;
+      padding: 8px 15px;
+      border-radius: 4px;
+      border: 1px solid #ffeeba;
+      font-size: 0.85rem;
+      z-index: 10;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Composio Tool Dependency Graph</h1>
+    <div class="subtitle">Google Super &middot; GitHub</div>
+    <div class="chip" id="stat-nodes">Nodes: 0</div>
+    <div class="chip" id="stat-edges">Edges: 0</div>
+    <div class="chip" id="stat-google">Google: 0</div>
+    <div class="chip" id="stat-github">GitHub: 0</div>
+    <div class="chip high" id="stat-high">High: 0</div>
+    <div class="chip medium" id="stat-med">Med: 0</div>
+    <div class="chip low" id="stat-low">Low: 0</div>
+  </div>
+
+  <div class="main-area">
+    <div class="sidebar">
+      <div class="filters">
+        <div class="filter-group">
+          <label>Search</label>
+          <input type="text" id="search-input" placeholder="Tool name or keyword...">
+        </div>
+        <div class="filter-group">
+          <label>Toolkit</label>
+          <div class="checkbox-list">
+            <label><input type="radio" name="toolkit" value="ALL" checked> All</label>
+            <label><input type="radio" name="toolkit" value="GOOGLESUPER"> Google Super</label>
+            <label><input type="radio" name="toolkit" value="GITHUB"> GitHub</label>
+          </div>
+        </div>
+        <div class="filter-group">
+          <label>Sub-service</label>
+          <select id="subservice-select">
+            <option value="ALL">All Sub-services</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Confidence</label>
+          <div class="checkbox-list">
+            <label><input type="checkbox" class="conf-filter" value="high" checked> High</label>
+            <label><input type="checkbox" class="conf-filter" value="medium" checked> Medium</label>
+            <label><input type="checkbox" class="conf-filter" value="low"> Low</label>
+          </div>
+        </div>
+        <button class="reset-btn" id="reset-btn">Reset Filters</button>
+      </div>
+      <div class="details" id="details-panel">
+        <p style="color: #666; text-align: center; margin-top: 20px;">Click a node or edge to view details</p>
+      </div>
+    </div>
+    
+    <div class="canvas-container">
+      <div id="loading-msg">Loading graph data...</div>
+      <div id="error-msg">dependency_graph.json not found. Run bun src/build-graph.ts first.</div>
+      <div class="notice" id="notice-msg">Showing high + medium confidence edges by default. Use the confidence filter to show all.</div>
+      
+      <div id="cy"></div>
+      
+      <div class="controls">
+        <button id="zoom-in" title="Zoom In">+</button>
+        <button id="zoom-out" title="Zoom Out">-</button>
+        <button id="fit-btn" title="Fit to Screen">&#x21f1;</button>
+      </div>
+      
+      <div class="legend">
+        <h4>Toolkits</h4>
+        <div class="legend-row"><div class="legend-color" style="background:#4285F4;"></div> Google Super</div>
+        <div class="legend-row"><div class="legend-color" style="background:#24292f;"></div> GitHub</div>
+        <h4 style="margin-top:10px;">Confidence</h4>
+        <div class="legend-row"><div class="legend-color" style="background:#34a853;"></div> High</div>
+        <div class="legend-row"><div class="legend-color" style="background:#fbbc04;"></div> Medium</div>
+        <div class="legend-row"><div class="legend-color" style="background:#ea4335;"></div> Low</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let cy;
+    let fullNodes = [];
+    let fullEdges = [];
+
+    // Helper: format category
+    const formatCat = (cat) => {
+      if(!cat) return 'unknown';
+      return cat.charAt(0).toUpperCase() + cat.slice(1);
+    };
+
+    // Initialize Cytoscape
+    function initCy(nodes, edges) {
+      cy = cytoscape({
+        container: document.getElementById('cy'),
+        elements: { nodes, edges },
+        style: [
+          {
+            selector: 'node',
+            style: {
+              'background-color': (ele) => ele.data('toolkit') === 'GOOGLESUPER' ? '#4285F4' : '#24292f',
+              'label': 'data(label)',
+              'color': '#333',
+              'text-valign': 'bottom',
+              'text-halign': 'center',
+              'text-margin-y': 5,
+              'font-size': '10px',
+              'text-outline-width': 2,
+              'text-outline-color': '#fff',
+              'width': 20,
+              'height': 20,
+              'shape': (ele) => {
+                const op = ele.data('operationType');
+                if(['CREATE', 'INSERT'].includes(op)) return 'rectangle';
+                if(['UPDATE', 'PATCH'].includes(op)) return 'round-rectangle';
+                if(['DELETE', 'REMOVE'].includes(op)) return 'diamond';
+                if(['BATCH', 'WATCH'].includes(op)) return 'hexagon';
+                return 'ellipse';
+              }
+            }
+          },
+          {
+            selector: 'edge',
+            style: {
+              'width': 2,
+              'curve-style': 'bezier',
+              'target-arrow-shape': 'triangle',
+              'line-color': (ele) => {
+                const conf = ele.data('confidence');
+                if(conf === 'high') return '#34a853';
+                if(conf === 'medium') return '#fbbc04';
+                return '#ea4335';
+              },
+              'target-arrow-color': (ele) => {
+                const conf = ele.data('confidence');
+                if(conf === 'high') return '#34a853';
+                if(conf === 'medium') return '#fbbc04';
+                return '#ea4335';
+              },
+              'arrow-scale': 1.2
+            }
+          },
+          {
+            selector: 'node.highlight',
+            style: {
+              'border-width': 3,
+              'border-color': '#ff0000',
+              'width': 30,
+              'height': 30
+            }
+          },
+          {
+            selector: 'node.faded',
+            style: {
+              'opacity': 0.1
+            }
+          },
+          {
+            selector: 'edge.faded',
+            style: {
+              'opacity': 0.1
+            }
+          }
+        ],
+        layout: {
+          name: 'cose',
+          nodeRepulsion: 400000,
+          idealEdgeLength: 100,
+          edgeElasticity: 100,
+          nestingFactor: 5,
+          gravity: 250,
+          numIter: 1000,
+          initialTemp: 200,
+          coolingFactor: 0.95,
+          minTemp: 1.0,
+          animate: false
+        },
+        wheelSensitivity: 0.2,
+        hideEdgesOnViewport: true
+      });
+
+      // Events
+      cy.on('tap', 'node', function(evt){
+        const node = evt.target;
+        showNodeDetails(node.data());
+        highlightNode(node);
+      });
+
+      cy.on('tap', 'edge', function(evt){
+        showEdgeDetails(evt.target.data());
+      });
+
+      cy.on('tap', function(evt){
+        if(evt.target === cy){
+          cy.elements().removeClass('highlight');
+          document.getElementById('details-panel').innerHTML = '<p style="color: #666; text-align: center; margin-top: 20px;">Click a node or edge to view details</p>';
+        }
+      });
+    }
+
+    function highlightNode(node) {
+      cy.elements().removeClass('highlight');
+      node.addClass('highlight');
+    }
+
+    window.selectNode = function(id) {
+      const node = cy.getElementById(id);
+      if(node) {
+        showNodeDetails(node.data());
+        highlightNode(node);
+        cy.animate({ center: { eles: node }, zoom: 1.5 }, { duration: 300 });
+      }
+    };
+
+    function showNodeDetails(d) {
+      const p = document.getElementById('details-panel');
+      
+      const reqChips = (d.requiredParams || []).map(p => `<span class="param-chip">${p}</span>`).join('');
+      const optChips = (d.optionalParams || []).map(p => `<span class="param-chip">${p}</span>`).join('');
+      
+      const providers = cy.getElementById(d.id).incomers('edge').map(e => e.source().data());
+      const consumers = cy.getElementById(d.id).outgoers('edge').map(e => e.target().data());
+      
+      const provHtml = providers.length ? providers.map(p => `<a class="clickable-link" onclick="selectNode('${p.id}')">${p.label || p.id}</a>`).join('') : 'None';
+      const consHtml = consumers.length ? consumers.map(c => `<a class="clickable-link" onclick="selectNode('${c.id}')">${c.label || c.id}</a>`).join('') : 'None';
+
+      p.innerHTML = `
+        <h2>${d.label || d.id}</h2>
+        <div>
+          <span class="badge ${d.toolkit === 'GOOGLESUPER' ? 'google' : 'github'}">${d.toolkit}</span>
+          <span class="badge gray">${d.subService}</span>
+          <span class="badge op">${d.operationType}</span>
+          <span class="badge cat-${d.category}">${formatCat(d.category)}</span>
+        </div>
+        <div class="details-section">
+          <h3>Tool ID</h3>
+          <div style="font-family:monospace;font-size:0.8rem;word-break:break-all;">${d.id}</div>
+        </div>
+        <div class="details-section">
+          <h3>Description</h3>
+          <div style="font-size:0.85rem;line-height:1.4;">${d.description || 'No description provided.'}</div>
+        </div>
+        <div class="details-section">
+          <h3>Required Parameters</h3>
+          <div>${reqChips || 'None'}</div>
+        </div>
+        <div class="details-section">
+          <h3>Optional Parameters</h3>
+          <div>${optChips || 'None'}</div>
+        </div>
+        <div class="details-section">
+          <h3>Depends On (Providers)</h3>
+          <div>${provHtml}</div>
+        </div>
+        <div class="details-section">
+          <h3>Required By (Consumers)</h3>
+          <div>${consHtml}</div>
+        </div>
+      `;
+    }
+
+    function showEdgeDetails(d) {
+      const p = document.getElementById('details-panel');
+      const confColor = d.confidence === 'high' ? '#34a853' : (d.confidence === 'medium' ? '#fbbc04' : '#ea4335');
+      
+      const fromNode = cy.getElementById(d.from).data();
+      const toNode = cy.getElementById(d.to).data();
+      
+      p.innerHTML = `
+        <h2>Dependency Edge</h2>
+        <div class="details-section">
+          <h3>Provider Tool</h3>
+          <a class="clickable-link" onclick="selectNode('${d.from}')">${fromNode ? (fromNode.label || fromNode.id) : d.from}</a>
+        </div>
+        <div class="details-section">
+          <h3>Consumer Tool</h3>
+          <a class="clickable-link" onclick="selectNode('${d.to}')">${toNode ? (toNode.label || toNode.id) : d.to}</a>
+        </div>
+        <div class="details-section">
+          <h3>Parameter Provided</h3>
+          <span class="param-chip" style="font-size:0.9rem;">${d.parameterName}</span>
+        </div>
+        <div class="details-section">
+          <h3>Confidence</h3>
+          <div style="color:${confColor};font-weight:bold;text-transform:capitalize;">${d.confidence}</div>
+        </div>
+        <div class="details-section">
+          <h3>Reason</h3>
+          <div style="font-size:0.85rem;line-height:1.4;">${d.reason}</div>
+        </div>
+      `;
+    }
+
+    // Apply filters
+    function applyFilters() {
+      const term = document.getElementById('search-input').value.toLowerCase();
+      const tkRadios = document.getElementsByName('toolkit');
+      let tk = 'ALL';
+      for(let r of tkRadios) if(r.checked) tk = r.value;
+      
+      const ss = document.getElementById('subservice-select').value;
+      
+      const confCheckboxes = document.querySelectorAll('.conf-filter');
+      const allowedConf = Array.from(confCheckboxes).filter(c => c.checked).map(c => c.value);
+      
+      // Update Notice visibility
+      if(allowedConf.length === 3) {
+        document.getElementById('notice-msg').style.display = 'none';
+      }
+
+      // We filter the dataset, then re-feed to cytoscape or use .remove() / .restore()
+      // For large graphs, removing and adding elements is faster than fading if too many.
+      // But search term can just fade non-matching to preserve context.
+      
+      const filteredNodes = fullNodes.filter(n => {
+        if(tk !== 'ALL' && n.data.toolkit !== tk) return false;
+        if(ss !== 'ALL' && n.data.subService !== ss) return false;
+        return true;
+      });
+      
+      const nodeIds = new Set(filteredNodes.map(n => n.data.id));
+      
+      const filteredEdges = fullEdges.filter(e => {
+        if(!allowedConf.includes(e.data.confidence)) return false;
+        if(!nodeIds.has(e.data.source) || !nodeIds.has(e.data.target)) return false;
+        return true;
+      });
+      
+      cy.elements().remove();
+      cy.add(filteredNodes);
+      cy.add(filteredEdges);
+      
+      // Apply search term fading
+      if(term) {
+        cy.nodes().forEach(n => {
+          const d = n.data();
+          const text = (d.id + " " + d.label + " " + d.description).toLowerCase();
+          if(text.includes(term)) {
+            n.removeClass('faded');
+          } else {
+            n.addClass('faded');
+          }
+        });
+        cy.edges().addClass('faded');
+      } else {
+        cy.elements().removeClass('faded');
+      }
+      
+      // If layout looks bad after heavy filtering, we could re-run layout. 
+      // But keeping positions is often better for mental model.
+    }
+
+    // Controls
+    document.getElementById('zoom-in').addEventListener('click', () => { cy.zoom(cy.zoom() * 1.2); });
+    document.getElementById('zoom-out').addEventListener('click', () => { cy.zoom(cy.zoom() * 0.8); });
+    document.getElementById('fit-btn').addEventListener('click', () => { cy.fit(); });
+    
+    document.getElementById('search-input').addEventListener('input', applyFilters);
+    document.getElementsByName('toolkit').forEach(r => r.addEventListener('change', () => {
+      populateSubservices();
+      applyFilters();
+    }));
+    document.getElementById('subservice-select').addEventListener('change', applyFilters);
+    document.querySelectorAll('.conf-filter').forEach(c => c.addEventListener('change', applyFilters));
+    
+    document.getElementById('reset-btn').addEventListener('click', () => {
+      document.getElementById('search-input').value = '';
+      document.getElementsByName('toolkit')[0].checked = true;
+      populateSubservices();
+      document.querySelectorAll('.conf-filter').forEach(c => c.checked = c.value !== 'low');
+      document.getElementById('notice-msg').style.display = 'block';
+      applyFilters();
+      cy.fit();
+    });
+
+    function populateSubservices() {
+      const tkRadios = document.getElementsByName('toolkit');
+      let tk = 'ALL';
+      for(let r of tkRadios) if(r.checked) tk = r.value;
+      
+      const sel = document.getElementById('subservice-select');
+      sel.innerHTML = '<option value="ALL">All Sub-services</option>';
+      
+      const subs = new Set();
+      fullNodes.forEach(n => {
+        if(tk === 'ALL' || n.data.toolkit === tk) subs.add(n.data.subService);
+      });
+      
+      Array.from(subs).sort().forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        sel.appendChild(opt);
+      });
+    }
+
+    function updateStats(data) {
+      document.getElementById('stat-nodes').textContent = `Nodes: ${data.metadata.nodeCount}`;
+      document.getElementById('stat-edges').textContent = `Edges: ${data.metadata.edgeCount}`;
+      
+      let gc=0, gh=0, h=0, m=0, l=0;
+      data.nodes.forEach(n => n.toolkit === 'GOOGLESUPER' ? gc++ : gh++);
+      data.edges.forEach(e => {
+        if(e.confidence==='high') h++;
+        else if(e.confidence==='medium') m++;
+        else l++;
+      });
+      
+      document.getElementById('stat-google').textContent = `Google: ${gc}`;
+      document.getElementById('stat-github').textContent = `GitHub: ${gh}`;
+      document.getElementById('stat-high').textContent = `High: ${h}`;
+      document.getElementById('stat-med').textContent = `Med: ${m}`;
+      document.getElementById('stat-low').textContent = `Low: ${l}`;
+    }
+
+    // Load data
+    fetch('dependency_graph.json')
+      .then(res => {
+        if(!res.ok) throw new Error('File not found');
+        return res.json();
+      })
+      .then(data => {
+        document.getElementById('loading-msg').style.display = 'none';
+        
+        fullNodes = data.nodes.map(n => ({ data: n }));
+        fullEdges = data.edges.map(e => ({ data: { id: e.id, source: e.from, target: e.to, ...e } }));
+        
+        updateStats(data);
+        populateSubservices();
+        
+        // Initial setup: filter out low confidence edges
+        const initEdges = fullEdges.filter(e => e.data.confidence !== 'low');
+        
+        initCy(fullNodes, initEdges);
+      })
+      .catch(err => {
+        console.error(err);
+        document.getElementById('loading-msg').style.display = 'none';
+        document.getElementById('error-msg').style.display = 'block';
+      });
+
+  </script>
+</body>
+</html>
